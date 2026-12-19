@@ -27,7 +27,8 @@ import java.time.YearMonth
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class BillsViewModel(
     private val billRepository: BillRepository,
-    categoryRepository: CategoryRepository
+    categoryRepository: CategoryRepository,
+    private val syncEngine: com.example.yunzhangben.data.sync.SyncEngine
 ) : ViewModel() {
 
     val month = MutableStateFlow(nowMonth())
@@ -55,7 +56,10 @@ class BillsViewModel(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PagingData.empty())
 
     fun delete(id: Long) {
-        viewModelScope.launch { billRepository.softDelete(id) }
+        viewModelScope.launch {
+            billRepository.softDelete(id)
+            runCatching { syncEngine.syncAll() }
+        }
     }
 
     fun selectMonth(value: String) { month.value = value }
@@ -65,9 +69,10 @@ class BillsViewModel(
     companion object {
         fun factory(
             billRepository: BillRepository,
-            categoryRepository: CategoryRepository
+            categoryRepository: CategoryRepository,
+            syncEngine: com.example.yunzhangben.data.sync.SyncEngine
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { BillsViewModel(billRepository, categoryRepository) }
+            initializer { BillsViewModel(billRepository, categoryRepository, syncEngine) }
         }
     }
 }

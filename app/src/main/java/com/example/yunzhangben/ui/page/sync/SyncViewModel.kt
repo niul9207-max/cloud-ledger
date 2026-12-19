@@ -10,6 +10,7 @@ import com.example.yunzhangben.data.local.SettingsStore
 import com.example.yunzhangben.data.model.Budget
 import com.example.yunzhangben.data.model.Category
 import com.example.yunzhangben.data.remote.UnauthorizedException
+import com.example.yunzhangben.data.remote.toServerMessage
 import com.example.yunzhangben.data.repository.AuthRepository
 import com.example.yunzhangben.data.repository.BillRepository
 import com.example.yunzhangben.data.repository.BudgetRepository
@@ -47,6 +48,13 @@ class SyncViewModel(
     val lastSyncAt: StateFlow<Long> = settingsStore.lastSyncAt
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
+    val serverUrl: StateFlow<String> = settingsStore.serverUrl
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            com.example.yunzhangben.data.local.SettingsStore.DEFAULT_SERVER_URL
+        )
+
     val userId: StateFlow<String> = sessionManager.sessionFlow
         .map { it?.userId?.ifBlank { "demo" } ?: "demo" }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "demo")
@@ -79,10 +87,17 @@ class SyncViewModel(
             } catch (e: UnauthorizedException) {
                 _messages.send("登录已过期，已退出")
             } catch (e: Exception) {
-                _messages.send("同步失败：" + (e.message ?: "网络异常"))
+                _messages.send("同步失败：" + e.toServerMessage())
             } finally {
                 _syncing.value = false
             }
+        }
+    }
+
+    fun saveServerUrl(raw: String) {
+        viewModelScope.launch {
+            settingsStore.setServerUrl(raw)
+            _messages.send("服务器地址已保存")
         }
     }
 

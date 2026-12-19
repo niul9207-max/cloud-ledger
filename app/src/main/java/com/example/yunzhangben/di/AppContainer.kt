@@ -6,7 +6,6 @@ import com.example.yunzhangben.data.local.SessionManager
 import com.example.yunzhangben.data.local.SettingsStore
 import com.example.yunzhangben.data.remote.ApiClient
 import com.example.yunzhangben.data.remote.ApiService
-import com.example.yunzhangben.data.remote.MockServerInterceptor
 import com.example.yunzhangben.data.repository.AuthRepository
 import com.example.yunzhangben.data.repository.BillRepository
 import com.example.yunzhangben.data.repository.BudgetRepository
@@ -22,10 +21,9 @@ class AppContainer(context: Context) {
     val sessionManager = SessionManager(appContext)
     val settingsStore = SettingsStore(appContext)
     val api: ApiService = ApiClient.create(
-        context = appContext,
         tokenProvider = { sessionManager.currentTokenBlocking() },
         onUnauthorized = { sessionManager.clearBlocking() },
-        mock = true
+        serverUrlProvider = { settingsStore.serverUrlBlocking() }
     )
 
     val authRepository = AuthRepository(api, sessionManager)

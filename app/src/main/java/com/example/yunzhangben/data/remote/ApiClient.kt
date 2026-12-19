@@ -1,6 +1,5 @@
 package com.example.yunzhangben.data.remote
 
-import android.content.Context
 import com.example.yunzhangben.BuildConfig
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -10,22 +9,17 @@ import java.util.concurrent.TimeUnit
 
 object ApiClient {
 
-    const val BASE_URL = "https://api.yunzhangben.local/"
-
     fun create(
-        context: Context,
         tokenProvider: () -> String?,
         onUnauthorized: () -> Unit,
-        mock: Boolean = true
+        serverUrlProvider: () -> String
     ): ApiService {
         val client = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .addInterceptor(AuthInterceptor(tokenProvider))
+            .addInterceptor(DynamicBaseUrlInterceptor(serverUrlProvider))
             .addInterceptor(ErrorInterceptor(onUnauthorized))
-            .apply {
-                if (mock) addInterceptor(MockServerInterceptor(networkCheck = { isOnline(context.applicationContext) }))
-            }
             .addInterceptor(HttpLoggingInterceptor().apply {
                 level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC
                 else HttpLoggingInterceptor.Level.NONE
@@ -33,7 +27,7 @@ object ApiClient {
             .build()
 
         return Retrofit.Builder()
-            .baseUrl(BASE_URL)
+            .baseUrl("http://localhost/")
             .client(client)
             .addConverterFactory(GsonConverterFactory.create())
             .build()

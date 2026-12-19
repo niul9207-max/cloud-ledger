@@ -70,7 +70,9 @@ import java.util.Locale
 @Composable
 fun BillsScreen(container: AppContainer) {
     val vm: BillsViewModel = viewModel(
-        factory = BillsViewModel.factory(container.billRepository, container.categoryRepository)
+        factory = BillsViewModel.factory(
+            container.billRepository, container.categoryRepository, container.syncEngine
+        )
     )
     val month by vm.month.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
@@ -78,6 +80,7 @@ fun BillsScreen(container: AppContainer) {
     val keyword by vm.keyword.collectAsStateWithLifecycle()
     val pending by vm.pending.collectAsStateWithLifecycle()
     val items = vm.bills.collectAsLazyPagingItems()
+    val context = androidx.compose.ui.platform.LocalContext.current
     var deleteTarget by remember { mutableStateOf<BillRow?>(null) }
 
     Column(modifier = Modifier.fillMaxSize().background(Background)) {
@@ -177,6 +180,7 @@ fun BillsScreen(container: AppContainer) {
             confirmButton = {
                 TextButton(onClick = {
                     vm.delete(target.bill.id)
+                    com.example.yunzhangben.worker.SyncScheduler.enqueue(context)
                     deleteTarget = null
                 }) { Text("删除", color = ExpenseColor) }
             },

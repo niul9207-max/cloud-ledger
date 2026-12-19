@@ -77,8 +77,10 @@ fun SyncScreen(container: AppContainer, onOpenStats: () -> Unit) {
     val categories by vm.categories.collectAsStateWithLifecycle()
     val budget by vm.budget.collectAsStateWithLifecycle()
     val syncing by vm.syncing.collectAsStateWithLifecycle()
+    val serverUrl by vm.serverUrl.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    var showServerDialog by remember { mutableStateOf(false) }
     var showCategories by remember { mutableStateOf(false) }
     var showBudget by remember { mutableStateOf(false) }
     var showLogout by remember { mutableStateOf(false) }
@@ -162,6 +164,21 @@ fun SyncScreen(container: AppContainer, onOpenStats: () -> Unit) {
             Column {
                 ClickRow("统计报表", onClick = onOpenStats)
                 DividerLine()
+                ClickRow(
+                    title = "服务器地址",
+                    trailing = {
+                        Text(
+                            serverUrl.removePrefix("http://").removePrefix("https://"),
+                            fontSize = 11.sp,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.width(170.dp)
+                        )
+                    },
+                    onClick = { showServerDialog = true }
+                )
+                DividerLine()
                 ClickRow("分类管理", onClick = { showCategories = true })
                 DividerLine()
                 ClickRow("预算设置", onClick = { showBudget = true })
@@ -176,6 +193,38 @@ fun SyncScreen(container: AppContainer, onOpenStats: () -> Unit) {
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
         )
         Spacer(Modifier.height(8.dp))
+    }
+
+    if (showServerDialog) {
+        var text by remember(serverUrl) { mutableStateOf(serverUrl) }
+        AlertDialog(
+            onDismissRequest = { showServerDialog = false },
+            title = { Text("服务器地址") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        label = { Text("Base URL") },
+                        placeholder = { Text("http://10.0.2.2:3000/") },
+                        singleLine = true
+                    )
+                    Text(
+                        "模拟器：http://10.0.2.2:3000/　真机：http://电脑局域网IP:3000/　云端：https://你的域名/",
+                        fontSize = 11.sp,
+                        color = TextSecondary,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.saveServerUrl(text)
+                    showServerDialog = false
+                }) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { showServerDialog = false }) { Text("取消") } }
+        )
     }
 
     if (showCategories) {

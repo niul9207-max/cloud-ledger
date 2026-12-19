@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.yunzhangben.data.remote.ApiException
+import com.example.yunzhangben.data.remote.toServerMessage
 import com.example.yunzhangben.data.repository.AuthRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,7 +51,7 @@ class LoginViewModel(private val repository: AuthRepository) : ViewModel() {
                             loading = false,
                             error = when (e) {
                                 is ApiException -> e.message
-                                else -> e.message ?: "登录失败，请重试"
+                                else -> e.toServerMessage()
                             }
                         )
                     }

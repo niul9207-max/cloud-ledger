@@ -1,0 +1,15 @@
+services:
+  yunzhangben-server:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      DB_PATH: /data/yunzhangben.db
+      TOKEN_SECRET: ${TOKEN_SECRET:?set TOKEN_SECRET in .env}
+    volumes:
+      - yunzhangben-data:/data
+
+volumes:
+  yunzhangben-data:
