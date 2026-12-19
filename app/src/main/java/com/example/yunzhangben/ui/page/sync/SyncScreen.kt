@@ -1,0 +1,264 @@
+package com.example.yunzhangben.ui.page.sync
+
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.yunzhangben.data.model.CategoryType
+import com.example.yunzhangben.di.AppContainer
+import com.example.yunzhangben.ui.component.AppCard
+import com.example.yunzhangben.ui.component.ClickRow
+import com.example.yunzhangben.ui.component.PageHeader
+import com.example.yunzhangben.ui.component.SectionTitle
+import com.example.yunzhangben.ui.component.SyncBadge
+import com.example.yunzhangben.ui.format.formatAmount
+import com.example.yunzhangben.ui.format.formatSyncTime
+import com.example.yunzhangben.ui.format.parseAmountToCents
+import com.example.yunzhangben.ui.theme.Background
+import com.example.yunzhangben.ui.theme.Divider
+import com.example.yunzhangben.ui.theme.ExpenseColor
+import com.example.yunzhangben.ui.theme.Primary
+import com.example.yunzhangben.ui.theme.Surface
+import com.example.yunzhangben.ui.theme.TextPrimary
+import com.example.yunzhangben.ui.theme.TextSecondary
+import com.example.yunzhangben.ui.theme.WarningColor
+
+@Composable
+fun SyncScreen(container: AppContainer, onOpenStats: () -> Unit) {
+    val vm: SyncViewModel = viewModel(
+        factory = SyncViewModel.factory(
+            container.billRepository, container.budgetRepository, container.categoryRepository,
+            container.settingsStore, container.sessionManager, container.authRepository,
+            container.syncEngine
+        )
+    )
+    val pending by vm.pending.collectAsStateWithLifecycle()
+    val synced by vm.synced.collectAsStateWithLifecycle()
+    val failed by vm.failed.collectAsStateWithLifecycle()
+    val lastSync by vm.lastSyncAt.collectAsStateWithLifecycle()
+    val userId by vm.userId.collectAsStateWithLifecycle()
+    val categories by vm.categories.collectAsStateWithLifecycle()
+    val budget by vm.budget.collectAsStateWithLifecycle()
+    val syncing by vm.syncing.collectAsStateWithLifecycle()
+
+    val context = LocalContext.current
+    var showCategories by remember { mutableStateOf(false) }
+    var showBudget by remember { mutableStateOf(false) }
+    var showLogout by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        vm.messages.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().background(Background)
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        PageHeader("我的 · 云同步", trailing = { SyncBadge(pending) })
+
+        AppCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.size(52.dp).clip(CircleShape).background(Color(0xFFDBEAFE)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        userId.take(1).uppercase(),
+                        fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Primary
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(userId, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                    Text("本地优先 · 登录后自动同步", fontSize = 12.sp, color = TextSecondary)
+                }
+            }
+        }
+
+        AppCard {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("同步状态", fontSize = 13.sp, color = TextSecondary, modifier = Modifier.weight(1f))
+                    Text(
+                        if (pending == 0) "已同步" else "待同步 " + pending + " 条",
+                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        color = if (pending == 0) Primary else WarningColor
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                LinearProgressIndicator(
+                    progress = { if (pending == 0) 1f else 0.35f },
+                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)),
+                    color = if (pending == 0) Primary else WarningColor,
+                    trackColor = Color(0xFFE8EDF7)
+                )
+                Spacer(Modifier.height(8.dp))
+                Row {
+                    StatColumn("待同步", pending, Modifier.weight(1f))
+                    StatColumn("已同步", synced, Modifier.weight(1f))
+                    StatColumn("失败", failed, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("上次同步 " + formatSyncTime(lastSync), fontSize = 11.sp, color = TextSecondary)
+                Spacer(Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                        .clip(RoundedCornerShape(12.dp)).background(Primary)
+                        .clickable(enabled = !syncing) { vm.sync() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (syncing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp
+                        )
+                    } else {
+                        Text("立即同步", color = Color.White, fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        AppCard {
+            Column {
+                ClickRow("统计报表", onClick = onOpenStats)
+                DividerLine()
+                ClickRow("分类管理", onClick = { showCategories = true })
+                DividerLine()
+                ClickRow("预算设置", onClick = { showBudget = true })
+                DividerLine()
+                ClickRow("退出登录", titleColor = ExpenseColor, onClick = { showLogout = true })
+            }
+        }
+
+        Text(
+            "断网时照常记账，联网后自动上传；重复同步不会产生重复账单。",
+            fontSize = 11.sp, color = TextSecondary,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+        )
+        Spacer(Modifier.height(8.dp))
+    }
+
+    if (showCategories) {
+        AlertDialog(
+            onDismissRequest = { showCategories = false },
+            title = { Text("分类管理") },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    categories.forEach { c ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(c.icon, fontSize = 20.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(c.name, fontSize = 14.sp, color = TextPrimary,
+                                modifier = Modifier.weight(1f))
+                            Text(
+                                if (c.type == CategoryType.EXPENSE) "支出" else "收入",
+                                fontSize = 12.sp, color = TextSecondary
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCategories = false }) { Text("关闭") }
+            }
+        )
+    }
+
+    if (showBudget) {
+        var text by remember {
+            mutableStateOf(if (budget > 0) String.format("%.0f", budget / 100.0) else "")
+        }
+        AlertDialog(
+            onDismissRequest = { showBudget = false },
+            title = { Text("预算设置") },
+            text = {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text("本月预算（元）") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val cents = parseAmountToCents(text)
+                    if (cents != null && cents > 0) {
+                        vm.saveBudget(cents)
+                        showBudget = false
+                    }
+                }) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { showBudget = false }) { Text("取消") } }
+        )
+    }
+
+    if (showLogout) {
+        AlertDialog(
+            onDismissRequest = { showLogout = false },
+            title = { Text("退出登录") },
+            text = { Text("退出后本地账单仍保留，下次登录会继续同步。") },
+            confirmButton = {
+                TextButton(onClick = { vm.logout(); showLogout = false }) {
+                    Text("退出", color = ExpenseColor)
+                }
+            },
+            dismissButton = { TextButton(onClick = { showLogout = false }) { Text("取消") } }
+        )
+    }
+}
+
+@Composable
+private fun StatColumn(label: String, value: Int, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value.toString(), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+        Text(label, fontSize = 11.sp, color = TextSecondary)
+    }
+}
+
+@Composable
+private fun DividerLine() {
+    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Divider.copy(alpha = 0.6f)))
+}
