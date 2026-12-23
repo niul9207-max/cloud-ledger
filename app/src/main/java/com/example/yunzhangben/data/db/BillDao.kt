@@ -24,8 +24,26 @@ interface BillDao {
     @Query("UPDATE bill SET deleted = 1, syncState = 0, updateTime = :time WHERE id = :id")
     suspend fun deleteSoft(id: Long, time: Long = System.currentTimeMillis())
 
+    @Query("UPDATE bill SET deleted = 0, syncState = 0, updateTime = :time WHERE id = :id")
+    suspend fun restoreSoftDelete(id: Long, time: Long = System.currentTimeMillis())
+
     @Query("SELECT * FROM bill WHERE id = :id")
     suspend fun getById(id: Long): Bill?
+
+    @Query("SELECT * FROM bill WHERE id = :id")
+    fun observeById(id: Long): Flow<Bill?>
+
+    @Query("SELECT * FROM bill WHERE opId = :opId LIMIT 1")
+    suspend fun getByOpId(opId: String): Bill?
+
+    @Query("SELECT * FROM bill ORDER BY id")
+    suspend fun getAll(): List<Bill>
+
+    @Query("SELECT COUNT(*) FROM bill WHERE categoryId = :categoryId AND deleted = 0")
+    suspend fun countByCategory(categoryId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM bill WHERE categoryId = :categoryId")
+    suspend fun countByCategoryAll(categoryId: Long): Int
 
     @Query(
         """
@@ -62,12 +80,21 @@ interface BillDao {
         SELECT category.id AS categoryId, category.name AS name, category.icon AS icon,
                SUM(bill.amount) AS total
         FROM bill INNER JOIN category ON bill.categoryId = category.id
-        WHERE bill.deleted = 0 AND bill.date LIKE :monthPrefix AND category.type = 0
+        WHERE bill.deleted = 0 AND bill.date LIKE :monthPrefix AND category.type = :type
         GROUP BY category.id
         ORDER BY total DESC
         """
     )
-    fun sumExpenseByCategory(monthPrefix: String): Flow<List<CategorySum>>
+    fun sumByCategory(monthPrefix: String, type: Int): Flow<List<CategorySum>>
+
+    @Query(
+        """
+        SELECT COALESCE(MAX(bill.amount), 0)
+        FROM bill INNER JOIN category ON bill.categoryId = category.id
+        WHERE bill.deleted = 0 AND bill.date LIKE :monthPrefix AND category.type = 0
+        """
+    )
+    fun observeMaxExpense(monthPrefix: String): Flow<Long>
 
     @Query(
         """
@@ -122,4 +149,7 @@ interface BillDao {
 
     @Query("DELETE FROM bill WHERE id = :id")
     suspend fun deleteHard(id: Long)
+
+    @Query("DELETE FROM bill")
+    suspend fun deleteAll()
 }

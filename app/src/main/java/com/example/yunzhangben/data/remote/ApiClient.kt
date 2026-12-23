@@ -1,6 +1,7 @@
 package com.example.yunzhangben.data.remote
 
 import com.example.yunzhangben.BuildConfig
+import okhttp3.Authenticator
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
@@ -12,7 +13,8 @@ object ApiClient {
     fun create(
         tokenProvider: () -> String?,
         onUnauthorized: () -> Unit,
-        serverUrlProvider: () -> String
+        serverUrlProvider: () -> String,
+        authenticator: Authenticator? = null
     ): ApiService {
         val client = OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)
@@ -24,6 +26,7 @@ object ApiClient {
                 level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC
                 else HttpLoggingInterceptor.Level.NONE
             })
+            .apply { if (authenticator != null) authenticator(authenticator) }
             .build()
 
         return Retrofit.Builder()

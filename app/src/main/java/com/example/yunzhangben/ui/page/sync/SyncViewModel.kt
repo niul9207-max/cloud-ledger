@@ -79,9 +79,9 @@ class SyncViewModel(
             try {
                 val result = syncEngine.syncAll()
                 val text = if (result.remaining == 0) {
-                    "同步完成：上传 " + result.uploaded + " 条"
+                    "同步完成：上传 " + result.uploaded + " 条，拉取 " + result.pulled + " 条"
                 } else {
-                    "部分完成：成功 " + result.uploaded + "，剩余 " + result.remaining
+                    "部分完成：上传 " + result.uploaded + "，失败 " + result.failed + "，剩余 " + result.remaining
                 }
                 _messages.send(text)
             } catch (e: UnauthorizedException) {
@@ -98,6 +98,14 @@ class SyncViewModel(
         viewModelScope.launch {
             settingsStore.setServerUrl(raw)
             _messages.send("服务器地址已保存")
+        }
+    }
+
+    fun clearLocalData() {
+        viewModelScope.launch {
+            billRepository.clearAll()
+            budgetRepository.clearAll()
+            _messages.send("已清空本地账单与预算（云端数据会在下次同步时重新拉取）")
         }
     }
 

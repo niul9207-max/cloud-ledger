@@ -18,18 +18,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.example.yunzhangben.di.AppContainer
 import com.example.yunzhangben.ui.page.add.AddScreen
 import com.example.yunzhangben.ui.page.bills.BillsScreen
+import com.example.yunzhangben.ui.page.category.CategoryManageScreen
+import com.example.yunzhangben.ui.page.detail.BillDetailScreen
 import com.example.yunzhangben.ui.page.home.HomeScreen
 import com.example.yunzhangben.ui.page.stats.StatsScreen
 import com.example.yunzhangben.ui.page.sync.SyncScreen
@@ -47,6 +51,9 @@ private val tabs = listOf(
     Tab("profile", "我的", Icons.Filled.Person)
 )
 
+private fun hideBottomBar(route: String?): Boolean =
+    route != null && (route.startsWith("add") || route.startsWith("detail/") || route == "categories")
+
 @Composable
 fun MainScaffold(container: AppContainer) {
     val nav = rememberNavController()
@@ -63,7 +70,7 @@ fun MainScaffold(container: AppContainer) {
     Scaffold(
         containerColor = Background,
         bottomBar = {
-            if (currentRoute != "add") {
+            if (!hideBottomBar(currentRoute)) {
                 NavigationBar(containerColor = Color.White) {
                     tabs.forEach { tab ->
                         val selected = currentRoute == tab.route
@@ -113,14 +120,45 @@ fun MainScaffold(container: AppContainer) {
                 HomeScreen(
                     container = container,
                     onOpenBills = { nav.navigate("bills") },
-                    onOpenStats = { nav.navigate("stats") }
+                    onOpenStats = { nav.navigate("stats") },
+                    onOpenBill = { id -> nav.navigate("detail/" + id) }
                 )
             }
-            composable("bills") { BillsScreen(container) }
+            composable("bills") {
+                BillsScreen(container, onOpenDetail = { id -> nav.navigate("detail/" + id) })
+            }
             composable("stats") { StatsScreen(container) }
-            composable("add") { AddScreen(container) { nav.popBackStack() } }
+            composable(
+                route = "add?billId={billId}",
+                arguments = listOf(navArgument("billId") {
+                    type = NavType.LongType
+                    defaultValue = -1L
+                })
+            ) { entry ->
+                val billId = entry.arguments?.getLong("billId")?.takeIf { it > 0 }
+                AddScreen(container, billId) { nav.popBackStack() }
+            }
+            composable(
+                route = "detail/{billId}",
+                arguments = listOf(navArgument("billId") { type = NavType.LongType })
+            ) { entry ->
+                val id = entry.arguments?.getLong("billId") ?: 0L
+                BillDetailScreen(
+                    container = container,
+                    billId = id,
+                    onBack = { nav.popBackStack() },
+                    onEdit = { nav.navigate("add?billId=" + id) }
+                )
+            }
+            composable("categories") {
+                CategoryManageScreen(container, onBack = { nav.popBackStack() })
+            }
             composable("profile") {
-                SyncScreen(container, onOpenStats = { nav.navigate("stats") })
+                SyncScreen(
+                    container,
+                    onOpenStats = { nav.navigate("stats") },
+                    onOpenCategories = { nav.navigate("categories") }
+                )
             }
         }
     }

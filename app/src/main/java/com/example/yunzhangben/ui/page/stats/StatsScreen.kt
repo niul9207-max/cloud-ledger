@@ -41,6 +41,7 @@ import com.example.yunzhangben.ui.component.LineChart
 import com.example.yunzhangben.ui.component.PageHeader
 import com.example.yunzhangben.ui.component.SectionTitle
 import com.example.yunzhangben.ui.format.formatAmount
+import com.example.yunzhangben.ui.format.nowMonth
 import com.example.yunzhangben.ui.theme.Background
 import com.example.yunzhangben.ui.theme.ExpenseColor
 import com.example.yunzhangben.ui.theme.IncomeColor
@@ -62,6 +63,8 @@ fun StatsScreen(container: AppContainer) {
     val sums by vm.sums.collectAsStateWithLifecycle()
     val daily by vm.daily.collectAsStateWithLifecycle()
     val summary by vm.summary.collectAsStateWithLifecycle()
+    val chartType by vm.chartType.collectAsStateWithLifecycle()
+    val maxExpense by vm.maxExpense.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier.fillMaxSize().background(Background)
@@ -88,9 +91,10 @@ fun StatsScreen(container: AppContainer) {
                 }
             }
         }
-        CategoryCard(sums)
+        CategoryCard(sums, chartType, vm::selectType)
         TrendCard(daily.map { it.total.toFloat() })
         SummaryCard(summary.expense, summary.income)
+        MetricsCard(month, summary.expense, maxExpense)
         Spacer(Modifier.height(4.dp))
     }
 }
@@ -125,21 +129,39 @@ private fun percentLabels(items: List<LegendItem>): List<Int> {
 }
 
 @Composable
-private fun CategoryCard(sums: List<CategorySum>) {
+private fun CategoryCard(sums: List<CategorySum>, chartType: Int, onSelectType: (Int) -> Unit) {
     val total = sums.sumOf { it.total }.coerceAtLeast(1L)
     val legend = buildLegend(sums)
     val percents = percentLabels(legend)
+    val isIncome = chartType == 1
     AppCard {
         Column {
-            SectionTitle("分类占比")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("分类占比", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary,
+                    modifier = Modifier.weight(1f))
+                listOf(0 to "支出", 1 to "收入").forEach { (v, label) ->
+                    val selected = chartType == v
+                    Box(
+                        modifier = Modifier.padding(start = 6.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) Primary else Color(0xFFEFF3FA))
+                            .clickable { onSelectType(v) }
+                            .padding(horizontal = 11.dp, vertical = 5.dp)
+                    ) {
+                        Text(label, fontSize = 11.sp,
+                            color = if (selected) Color.White else TextSecondary,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                    }
+                }
+            }
             Spacer(Modifier.height(8.dp))
             if (sums.isEmpty()) {
-                EmptyState("本月暂无支出数据")
+                EmptyState(if (isIncome) "本月暂无收入数据" else "本月暂无支出数据")
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     DonutChart(
                         slices = legend.map { DonutSlice(it.total, it.color) },
-                        centerTitle = "本月支出",
+                        centerTitle = if (isIncome) "本月收入" else "本月支出",
                         centerAmount = "¥ " + formatAmount(sums.sumOf { it.total })
                     )
                     Spacer(Modifier.width(16.dp))
@@ -181,6 +203,35 @@ private fun TrendCard(values: List<Float>) {
             }
             if (values.isEmpty()) {
                 Text("暂无数据", fontSize = 11.sp, color = TextSecondary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricsCard(month: String, expense: Long, maxExpense: Long) {
+    val days = runCatching {
+        val ym = java.time.YearMonth.parse(month)
+        if (month == nowMonth()) java.time.LocalDate.now().dayOfMonth else ym.lengthOfMonth()
+    }.getOrDefault(30).coerceAtLeast(1)
+    val avg = expense / days
+    AppCard {
+        Column {
+            SectionTitle("本月指标")
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("日均支出", fontSize = 12.sp, color = TextSecondary)
+                    Text("¥ " + formatAmount(avg), fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold, color = TextPrimary)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("最大单笔", fontSize = 12.sp, color = TextSecondary)
+                    Text(
+                        if (maxExpense > 0) "¥ " + formatAmount(maxExpense) else "—",
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold, color = TextPrimary
+                    )
+                }
             }
         }
     }

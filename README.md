@@ -9,17 +9,18 @@
 | 客户端 `app/` | Android（Kotlin + Compose + Room + Retrofit + WorkManager） |
 | 服务端 `server/` | Node 24 + Express 5 + 内置 SQLite（`node:sqlite`），真实 HTTP 接口与落库 |
 | 部署 `docs/云服务器部署.md` | 电脑本地运行、局域网真机、云服务器（Docker / systemd + Nginx + HTTPS） |
+| 迭代计划 `docs/迭代计划.md` | S8–S13 已完成项、暂缓项与验收记录 |
 
 ## 功能
 
 | 页面 | 说明 |
 |---|---|
-| 登录 | 调服务端 `POST /auth/login`，scrypt 存密码，HMAC token；Token 存 DataStore，冷启动校验过期时间 |
+| 登录 | 调服务端 `POST /auth/login`，scrypt 存密码，HMAC token；Token 存 DataStore，冷启动校验过期时间；401 自动用 refreshToken 续期 |
 | 首页统计 | 本月结余 / 收入 / 支出、预算进度、近 7 日折线、最近 5 条账单 |
-| 账单 | Paging 3 分页 + 月份 / 分类筛选 + 备注搜索 + 空态 + 长按删除（墓碑） |
+| 账单 | Paging 3 分页 + 月份 / 分类筛选 + 备注搜索 + 空态 + 长按删除（墓碑）+ 5 秒撤销 + 账单详情 + 编辑 |
 | 记一笔 | 金额键盘（分为单位存储）、支出/收入切换、分类、日期、备注、保存并同步 |
-| 统计报表 | Canvas 环形图（分类占比）+ 折线图（日支出，标注极值）+ 多月切换 |
-| 我的 · 云同步 | 待同步 / 已同步 / 失败计数、手动同步、服务器地址设置、分类管理、预算设置、退出登录 |
+| 统计报表 | Canvas 环形图（支出/收入分类占比切换）+ 折线图（日支出，标注极值）+ 多月切换 + 日均/最大单笔指标 |
+| 我的 · 云同步 | 待同步 / 已同步 / 失败计数、拉取合并（LWW 冲突策略）、手动同步、服务器地址、分类管理（自定义分类增删改）、预算设置、修改密码、关于版本、清空本地数据、退出登录 |
 
 ## 技术栈
 
@@ -49,19 +50,21 @@ ViewModel（Home / Bills / Add / Stats / Sync / Login）
         ↓
 Repository（Bill / Category / Budget / Auth / SyncEngine）
         ↓                              ↓
-Room（bill / category / budget）    Retrofit + OkHttp（Auth / Error / DynamicBaseUrl 拦截器）
+Room（bill / category / budget）    Retrofit + OkHttp（Auth / Error / DynamicBaseUrl / TokenAuthenticator）
         ↓                              ↓
     本地数据库（唯一事实源）        DataStore（token / 过期时间 / 服务器地址）
                                    WorkManager（联网约束 + 指数退避）
                                         ↓
                          Node 服务端（Express + SQLite）
-                         POST /auth/login · GET|POST /bills · DELETE /bills/:cloudId
+                         POST /auth/login · POST /auth/refresh · POST /auth/password
+                         GET|POST /bills · DELETE /bills/:cloudId
 ```
 
 - **本地优先**：所有读写先落 Room，UI 通过 Flow / Paging 自动刷新；网络只负责同步。
 - **同步状态机**：`PENDING(0) → SYNCING(1) → SYNCED(2)`，失败进入 `FAILED(3)` 并继续留在重试队列。
 - **幂等**：每条账单生成唯一 `opId`，服务端按 `(user, opId)` 唯一约束 upsert，重复上传返回同一 `cloudId`。
-- **墓碑删除**：删除只置 `deleted = 1` 并上传，服务端标记后本地物理删除。
+- **拉取合并 / 冲突策略**：同步先拉取 `GET /bills`，按 `updateTime` 做 LWW 合并（时间相同以云端为准）；拉取到的新账单插入为已同步，云端已删则本地硬删；本地较新的同步账单标回 PENDING 重新推送。
+- **墓碑删除 / 撤销**：删除只置 `deleted = 1` 并上传，服务端标记后本地物理删除；5 秒内撤销会在同步锁内按 `opId` 恢复或重建，并用更新的 `updateTime` 让服务端把 `deleted` 改回 `false`。
 - **双重同步**：WorkManager 负责后台重试；App 启动 / 保存 / 删除时前台立即同步一次。
 - **认证**：AuthInterceptor 注入 `Authorization`；ErrorInterceptor 捕获 401 后清会话，UI 自动回登录页。
 - **服务器地址**：`我的 → 服务器地址` 可改，默认 `http://10.0.2.2:3000/`（模拟器访问宿主机）。
@@ -95,9 +98,11 @@ adb shell am start -n com.example.yunzhangben/.MainActivity
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/health` | 健康检查 |
-| POST | `/auth/login` | 登录 / 首次自动注册，返回 token、refreshToken、userId、expireAt |
+| POST | `/auth/login` | 登录 / 首次自动注册，返回 token、refreshToken、userId、expireAt；同一 IP+账号 60 秒超过 10 次返回 429 |
+| POST | `/auth/refresh` | 用 refreshToken 换新 token |
+| POST | `/auth/password` | 登录后修改密码（校验原密码，scrypt 重存） |
 | GET | `/bills?since=0` | 拉取当前用户账单（含 deleted 墓碑） |
-| POST | `/bills` | 上传账单，按 `opId` 幂等 upsert，返回 `cloudId` |
+| POST | `/bills` | 上传账单，按 `opId` 幂等 upsert；LWW：旧 `updateTime` 不覆盖新状态 |
 | DELETE | `/bills/:cloudId` | 删除账单（幂等） |
 
 ## 目录
@@ -110,16 +115,18 @@ app/src/main/java/com/example/yunzhangben/
 └── worker/          SyncWorker、SyncScheduler
 server/
 ├── src/{app.js,db.js,auth.js,index.js}
+├── scripts/backup.js          # SQLite 备份（npm run backup）
 ├── test/server.test.js
 ├── Dockerfile / docker-compose.yml / .env.example
-docs/云服务器部署.md
+.github/workflows/android.yml  # CI：服务端测试 + Android 单测/构建
+docs/云服务器部署.md / docs/迭代计划.md
 ```
 
 ## 测试
 
 ```bash
-cd server && npm test                      # 6 个服务端测试：登录/401/幂等/账号隔离/墓碑/参数校验
-./gradlew test                             # 9 个 JVM 单测：金额格式化、拦截器、401、业务码、DTO 映射
+cd server && npm test                      # 9 个服务端测试：登录/401/幂等/隔离/墓碑/参数/刷新与改密/LWW/限流
+./gradlew test                             # 16 个 JVM 单测：金额、拦截器、业务码、DTO、合并策略、token 刷新
 ./gradlew :app:connectedDebugAndroidTest   # 5 个仪器测试：Room、汇总、重试队列、墓碑、1000 条分页
 ```
 
@@ -129,7 +136,7 @@ cd server && npm test                      # 6 个服务端测试：登录/401/�
 ./gradlew :app:assembleRelease             # R8 混淆 + 资源压缩，debug 证书签名便于演示安装
 ```
 
-产物：`app/build/outputs/apk/release/app-release.apk`（约 1.8 MB）。
+产物：`app/build/outputs/apk/release/app-release.apk`（约 1.9 MB）。
 
 ## 截图
 

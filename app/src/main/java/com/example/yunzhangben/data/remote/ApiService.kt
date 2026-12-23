@@ -12,6 +12,12 @@ interface ApiService {
     @POST("auth/login")
     suspend fun login(@Body body: LoginRequest): ApiResponse<LoginResponse>
 
+    @POST("auth/refresh")
+    suspend fun refresh(@Body body: RefreshRequest): ApiResponse<LoginResponse>
+
+    @POST("auth/password")
+    suspend fun changePassword(@Body body: ChangePasswordRequest): ApiResponse<Unit>
+
     @GET("bills")
     suspend fun pullBills(@Query("since") since: Long = 0): ApiResponse<List<BillDto>>
 

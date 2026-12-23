@@ -6,31 +6,69 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 export function createApp(db, options = {}) {
   const secret = options.secret || 'dev-secret-change-me'
   const tokenTtlMs = options.tokenTtlMs || 7 * 24 * 3600 * 1000
+  const refreshTtlMs = options.refreshTtlMs || 30 * 24 * 3600 * 1000
+  const rateWindowMs = options.rateWindowMs || 60 * 1000
+  const rateMax = options.rateMax || 10
+  const logRequests = options.logRequests !== false
 
   const app = express()
   app.disable('x-powered-by')
   app.use(express.json({ limit: '1mb' }))
+
+  if (logRequests) {
+    app.use((req, res, next) => {
+      const started = Date.now()
+      res.on('finish', () => {
+        console.log('[req] ' + req.method + ' ' + req.path + ' -> ' + res.statusCode + ' (' + (Date.now() - started) + 'ms)')
+      })
+      next()
+    })
+  }
 
   const ok = (res, data = null) => res.json({ code: 0, message: 'ok', data })
   const fail = (res, code, message, status = 200) => res.status(status).json({ code, message })
 
   const findUser = db.prepare('SELECT username, password_hash FROM users WHERE username = ?')
   const insertUser = db.prepare('INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)')
+  const updatePassword = db.prepare('UPDATE users SET password_hash = ? WHERE username = ?')
   const listBills = db.prepare(
     'SELECT cloud_id, op_id, amount, category_id, date, note, update_time, deleted ' +
     'FROM bills WHERE user_id = ? AND update_time >= ? ORDER BY update_time ASC'
   )
+  // LWW：只有 update_time 不早于现有记录才覆盖，避免旧请求把新状态冲掉（含撤销删除）
   const upsertBill = db.prepare(
     'INSERT INTO bills (cloud_id, op_id, user_id, amount, category_id, date, note, update_time, deleted) ' +
     'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ' +
     'ON CONFLICT(user_id, op_id) DO UPDATE SET ' +
     'amount = excluded.amount, category_id = excluded.category_id, date = excluded.date, ' +
-    'note = excluded.note, update_time = excluded.update_time, ' +
-    'deleted = MAX(bills.deleted, excluded.deleted)'
+    'note = excluded.note, update_time = excluded.update_time, deleted = excluded.deleted ' +
+    'WHERE excluded.update_time >= bills.update_time'
   )
   const deleteBill = db.prepare(
     'UPDATE bills SET deleted = 1, update_time = ? WHERE cloud_id = ? AND user_id = ?'
   )
+
+  // 登录限流：按 IP + 账号记录尝试时间（单机内存滑动窗口）
+  const loginAttempts = new Map()
+  function rateLimited(key) {
+    const now = Date.now()
+    const list = (loginAttempts.get(key) || []).filter(t => now - t < rateWindowMs)
+    if (list.length >= rateMax) {
+      loginAttempts.set(key, list)
+      return true
+    }
+    list.push(now)
+    loginAttempts.set(key, list)
+    if (loginAttempts.size > 5000) loginAttempts.clear()
+    return false
+  }
+
+  function issueSession(username) {
+    const now = Date.now()
+    const access = signToken({ sub: username, typ: 'access', exp: now + tokenTtlMs }, secret)
+    const refresh = signToken({ sub: username, typ: 'refresh', exp: now + refreshTtlMs }, secret)
+    return { token: access, refreshToken: refresh, userId: username, expireAt: now + tokenTtlMs }
+  }
 
   function authRequired(req, res, next) {
     const header = req.headers.authorization || ''
@@ -55,6 +93,11 @@ export function createApp(db, options = {}) {
       return fail(res, 1001, '账号或密码格式不正确')
     }
 
+    const key = (req.ip || '') + '|' + username
+    if (rateLimited(key)) {
+      return fail(res, 4290, '尝试过于频繁，请 1 分钟后再试', 429)
+    }
+
     const existing = findUser.get(username)
     if (existing) {
       if (!verifyPassword(password, existing.password_hash)) {
@@ -63,11 +106,34 @@ export function createApp(db, options = {}) {
     } else {
       insertUser.run(username, hashPassword(password), Date.now())
     }
+    ok(res, issueSession(username))
+  })
 
-    const now = Date.now()
-    const access = signToken({ sub: username, typ: 'access', exp: now + tokenTtlMs }, secret)
-    const refresh = signToken({ sub: username, typ: 'refresh', exp: now + 30 * 24 * 3600 * 1000 }, secret)
-    ok(res, { token: access, refreshToken: refresh, userId: username, expireAt: now + tokenTtlMs })
+  app.post('/auth/refresh', (req, res) => {
+    const body = req.body || {}
+    const payload = verifyToken(String(body.refreshToken || ''), secret)
+    if (!payload || payload.typ !== 'refresh') {
+      return fail(res, 401, '登录已过期', 401)
+    }
+    if (!findUser.get(payload.sub)) {
+      return fail(res, 401, '登录已过期', 401)
+    }
+    ok(res, issueSession(payload.sub))
+  })
+
+  app.post('/auth/password', authRequired, (req, res) => {
+    const body = req.body || {}
+    const oldPassword = String(body.oldPassword || '')
+    const newPassword = String(body.newPassword || '')
+    if (newPassword.length < 6 || newPassword.length > 64) {
+      return fail(res, 1001, '新密码长度需为 6–64 位')
+    }
+    const user = findUser.get(req.userId)
+    if (!user || !verifyPassword(oldPassword, user.password_hash)) {
+      return fail(res, 1002, '原密码不正确')
+    }
+    updatePassword.run(hashPassword(newPassword), req.userId)
+    ok(res, null)
   })
 
   app.get('/bills', authRequired, (req, res) => {

@@ -39,7 +39,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.yunzhangben.data.remote.toServerMessage
+import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.yunzhangben.data.model.CategoryType
 import com.example.yunzhangben.di.AppContainer
@@ -61,7 +64,7 @@ import com.example.yunzhangben.ui.theme.TextSecondary
 import com.example.yunzhangben.ui.theme.WarningColor
 
 @Composable
-fun SyncScreen(container: AppContainer, onOpenStats: () -> Unit) {
+fun SyncScreen(container: AppContainer, onOpenStats: () -> Unit, onOpenCategories: () -> Unit) {
     val vm: SyncViewModel = viewModel(
         factory = SyncViewModel.factory(
             container.billRepository, container.budgetRepository, container.categoryRepository,
@@ -84,6 +87,10 @@ fun SyncScreen(container: AppContainer, onOpenStats: () -> Unit) {
     var showCategories by remember { mutableStateOf(false) }
     var showBudget by remember { mutableStateOf(false) }
     var showLogout by remember { mutableStateOf(false) }
+    var showChangePassword by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
+    var showClearData by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         vm.messages.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
@@ -179,9 +186,15 @@ fun SyncScreen(container: AppContainer, onOpenStats: () -> Unit) {
                     onClick = { showServerDialog = true }
                 )
                 DividerLine()
-                ClickRow("分类管理", onClick = { showCategories = true })
+                ClickRow("分类管理", onClick = onOpenCategories)
                 DividerLine()
                 ClickRow("预算设置", onClick = { showBudget = true })
+                DividerLine()
+                ClickRow("修改密码", onClick = { showChangePassword = true })
+                DividerLine()
+                ClickRow("关于版本", onClick = { showAbout = true })
+                DividerLine()
+                ClickRow("清空本地数据", onClick = { showClearData = true })
                 DividerLine()
                 ClickRow("退出登录", titleColor = ExpenseColor, onClick = { showLogout = true })
             }
@@ -224,6 +237,91 @@ fun SyncScreen(container: AppContainer, onOpenStats: () -> Unit) {
                 }) { Text("保存") }
             },
             dismissButton = { TextButton(onClick = { showServerDialog = false }) { Text("取消") } }
+        )
+    }
+
+    if (showChangePassword) {
+        var oldPwd by remember { mutableStateOf("") }
+        var newPwd by remember { mutableStateOf("") }
+        var confirmPwd by remember { mutableStateOf("") }
+        var error by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { showChangePassword = false },
+            title = { Text("修改密码") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = oldPwd, onValueChange = { oldPwd = it; error = null },
+                        label = { Text("原密码") }, singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+                    )
+                    OutlinedTextField(
+                        value = newPwd, onValueChange = { newPwd = it; error = null },
+                        label = { Text("新密码（6–64 位）") }, singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+                    )
+                    OutlinedTextField(
+                        value = confirmPwd, onValueChange = { confirmPwd = it; error = null },
+                        label = { Text("确认新密码") }, singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+                    )
+                    if (error != null) Text(error!!, color = ExpenseColor, fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    when {
+                        newPwd.length < 6 -> error = "新密码至少 6 位"
+                        newPwd != confirmPwd -> error = "两次输入的新密码不一致"
+                        else -> scope.launch {
+                            container.authRepository.changePassword(oldPwd, newPwd).fold(
+                                onSuccess = {
+                                    Toast.makeText(context, "密码已修改", Toast.LENGTH_SHORT).show()
+                                    showChangePassword = false
+                                },
+                                onFailure = { e ->
+                                    error = when (e) {
+                                        is com.example.yunzhangben.data.remote.ApiException -> e.message
+                                        else -> e.toServerMessage()
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }) { Text("确认修改") }
+            },
+            dismissButton = { TextButton(onClick = { showChangePassword = false }) { Text("取消") } }
+        )
+    }
+
+    if (showAbout) {
+        AlertDialog(
+            onDismissRequest = { showAbout = false },
+            title = { Text("关于云账本") },
+            text = {
+                Text(
+                    "版本 v" + com.example.yunzhangben.BuildConfig.VERSION_NAME + "\n\n" +
+                        "本地优先的个人记账 App：Room 离线存储、WorkManager 同步、Canvas 图表、Node + SQLite 服务端。\n\n" +
+                        "服务端地址可在「服务器地址」中配置；数据默认保存在本机。",
+                    fontSize = 13.sp, color = TextSecondary, lineHeight = 20.sp
+                )
+            },
+            confirmButton = { TextButton(onClick = { showAbout = false }) { Text("知道了") } }
+        )
+    }
+
+    if (showClearData) {
+        AlertDialog(
+            onDismissRequest = { showClearData = false },
+            title = { Text("清空本地数据？") },
+            text = { Text("会删除本机所有账单和预算设置（云端数据保留，下次同步会重新拉取）。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.clearLocalData()
+                    showClearData = false
+                }) { Text("清空", color = ExpenseColor) }
+            },
+            dismissButton = { TextButton(onClick = { showClearData = false }) { Text("取消") } }
         )
     }
 

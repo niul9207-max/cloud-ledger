@@ -66,7 +66,8 @@ import com.example.yunzhangben.ui.theme.WarningColor
 fun HomeScreen(
     container: AppContainer,
     onOpenBills: () -> Unit,
-    onOpenStats: () -> Unit
+    onOpenStats: () -> Unit,
+    onOpenBill: (Long) -> Unit
 ) {
     val vm: HomeViewModel = viewModel(
         factory = HomeViewModel.factory(container.billRepository, container.budgetRepository)
@@ -112,7 +113,7 @@ fun HomeScreen(
         if (recent.isEmpty()) {
             item { AppCard { EmptyState("本月还没有账单，点底部「记一笔」开始") } }
         }
-        items(recent, key = { it.bill.id }) { row -> BillListItem(row, onOpenBills) }
+        items(recent, key = { it.bill.id }) { row -> BillListItem(row) { onOpenBill(row.bill.id) } }
         item { Spacer(Modifier.height(6.dp)) }
     }
 

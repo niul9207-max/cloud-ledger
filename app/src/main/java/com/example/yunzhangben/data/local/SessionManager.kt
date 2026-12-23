@@ -62,6 +62,10 @@ class SessionManager(private val context: Context) {
 
     fun currentTokenBlocking(): String? = runBlocking { currentToken() }
 
+    fun currentBlocking(): Session? = runBlocking { current() }
+
+    fun saveBlocking(session: Session) = runBlocking { save(session) }
+
     fun clearBlocking() = runBlocking { clear() }
 
     fun hasValidSessionBlocking(): Boolean = runBlocking {

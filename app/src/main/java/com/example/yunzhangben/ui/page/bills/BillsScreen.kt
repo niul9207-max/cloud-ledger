@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,13 +63,14 @@ import com.example.yunzhangben.ui.theme.Primary
 import com.example.yunzhangben.ui.theme.Surface
 import com.example.yunzhangben.ui.theme.TextPrimary
 import com.example.yunzhangben.ui.theme.TextSecondary
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun BillsScreen(container: AppContainer) {
+fun BillsScreen(container: AppContainer, onOpenDetail: (Long) -> Unit) {
     val vm: BillsViewModel = viewModel(
         factory = BillsViewModel.factory(
             container.billRepository, container.categoryRepository, container.syncEngine
@@ -79,9 +81,17 @@ fun BillsScreen(container: AppContainer) {
     val selectedCategory by vm.categoryId.collectAsStateWithLifecycle()
     val keyword by vm.keyword.collectAsStateWithLifecycle()
     val pending by vm.pending.collectAsStateWithLifecycle()
+    val undo by vm.undoTarget.collectAsStateWithLifecycle()
     val items = vm.bills.collectAsLazyPagingItems()
     val context = androidx.compose.ui.platform.LocalContext.current
     var deleteTarget by remember { mutableStateOf<BillRow?>(null) }
+
+    LaunchedEffect(undo?.bill?.opId) {
+        if (undo != null) {
+            delay(5000)
+            vm.clearUndo()
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(Background)) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -130,6 +140,22 @@ fun BillsScreen(container: AppContainer) {
             }
         }
 
+        if (undo != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFF4E3))
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("已删除 " + undo!!.text, fontSize = 12.sp, color = TextSecondary,
+                    modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    vm.undoDelete()
+                    com.example.yunzhangben.worker.SyncScheduler.enqueue(context)
+                }) { Text("撤销", fontSize = 13.sp, color = Primary) }
+            }
+        }
+
         if (items.loadState.refresh is LoadState.Loading && items.itemCount == 0) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = Primary)
@@ -154,6 +180,7 @@ fun BillsScreen(container: AppContainer) {
                         BillCard(
                             row = row,
                             divider = prev != null && prev.bill.date == row.bill.date,
+                            onClick = { onOpenDetail(row.bill.id) },
                             onLongClick = { deleteTarget = row }
                         )
                     }
@@ -179,7 +206,7 @@ fun BillsScreen(container: AppContainer) {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    vm.delete(target.bill.id)
+                    vm.delete(target)
                     com.example.yunzhangben.worker.SyncScheduler.enqueue(context)
                     deleteTarget = null
                 }) { Text("删除", color = ExpenseColor) }
@@ -223,14 +250,14 @@ private fun DayHeader(date: String) {
 }
 
 @Composable
-private fun BillCard(row: BillRow, divider: Boolean, onLongClick: () -> Unit) {
+private fun BillCard(row: BillRow, divider: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     val income = row.categoryType == 1
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(Surface)
-            .combinedClickable(onClick = {}, onLongClick = onLongClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

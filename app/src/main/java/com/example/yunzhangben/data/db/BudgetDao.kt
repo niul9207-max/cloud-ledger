@@ -18,4 +18,7 @@ interface BudgetDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(budget: Budget): Long
+
+    @Query("DELETE FROM budget")
+    suspend fun deleteAll()
 }

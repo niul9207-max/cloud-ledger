@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.math.BigDecimal
 import java.time.LocalDate
 
 data class AddUiState(
@@ -29,6 +30,7 @@ data class AddUiState(
     val date: String = todayIso(),
     val note: String = "",
     val categories: List<Category> = emptyList(),
+    val editingId: Long? = null,
     val saving: Boolean = false,
     val error: String? = null
 ) {
@@ -41,7 +43,7 @@ sealed interface AddEvent {
 
 class AddViewModel(
     private val billRepository: BillRepository,
-    categoryRepository: CategoryRepository
+    private val categoryRepository: CategoryRepository
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(AddUiState())
@@ -49,6 +51,8 @@ class AddViewModel(
 
     private val _events = Channel<AddEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
+
+    private var editingBill: Bill? = null
 
     init {
         viewModelScope.launch {
@@ -59,6 +63,26 @@ class AddViewModel(
                         ?: visible.firstOrNull()?.id
                     s.copy(categories = cats, categoryId = cid)
                 }
+            }
+        }
+    }
+
+    fun loadForEdit(billId: Long) {
+        if (editingBill != null) return
+        viewModelScope.launch {
+            val bill = billRepository.getById(billId) ?: return@launch
+            val category = categoryRepository.getById(bill.categoryId)
+            editingBill = bill
+            _state.update { s ->
+                s.copy(
+                    editingId = bill.id,
+                    type = category?.type ?: CategoryType.EXPENSE,
+                    amount = BigDecimal.valueOf(bill.amount, 2).stripTrailingZeros().toPlainString(),
+                    categoryId = bill.categoryId,
+                    date = bill.date,
+                    note = bill.note,
+                    error = null
+                )
             }
         }
     }
@@ -115,15 +139,30 @@ class AddViewModel(
         _state.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
             runCatching {
-                billRepository.add(
-                    Bill(
-                        amount = cents,
-                        categoryId = categoryId,
-                        date = s.date,
-                        note = s.note.trim(),
-                        syncState = SyncState.PENDING
+                val editing = editingBill
+                if (editing != null) {
+                    billRepository.update(
+                        editing.copy(
+                            amount = cents,
+                            categoryId = categoryId,
+                            date = s.date,
+                            note = s.note.trim(),
+                            updateTime = System.currentTimeMillis(),
+                            syncState = SyncState.PENDING,
+                            deleted = false
+                        )
                     )
-                )
+                } else {
+                    billRepository.add(
+                        Bill(
+                            amount = cents,
+                            categoryId = categoryId,
+                            date = s.date,
+                            note = s.note.trim(),
+                            syncState = SyncState.PENDING
+                        )
+                    )
+                }
             }.onSuccess {
                 _events.send(AddEvent.Saved)
             }.onFailure { e ->

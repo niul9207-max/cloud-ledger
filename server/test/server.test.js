@@ -5,7 +5,7 @@ import { createApp } from '../src/app.js'
 
 async function startTestServer() {
   const db = openDb(':memory:')
-  const app = createApp(db, { secret: 'test-secret' })
+  const app = createApp(db, { secret: 'test-secret', logRequests: false })
   const server = await new Promise(resolve => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s))
   })
@@ -154,5 +154,113 @@ test('参数校验：非法金额返回业务码 4000', async () => {
     assert.equal(r.body.code, 4000)
   } finally {
     await s.close()
+  }
+})
+test('刷新 token 与修改密码', async () => {
+  const s = await startTestServer()
+  try {
+    let r = await json(await fetch(s.base + '/auth/login', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'dave', password: '123456' })
+    }))
+    const refreshToken = r.body.data.refreshToken
+    const access = r.body.data.token
+
+    // refresh 换新 access
+    r = await json(await fetch(s.base + '/auth/refresh', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ refreshToken })
+    }))
+    assert.equal(r.body.code, 0)
+    assert.ok(r.body.data.token)
+    assert.notEqual(r.body.data.token, access)
+
+    // 错误 refresh token -> 401
+    r = await json(await fetch(s.base + '/auth/refresh', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ refreshToken: 'bad' })
+    }))
+    assert.equal(r.status, 401)
+
+    const auth = { authorization: 'Bearer ' + access, 'content-type': 'application/json' }
+    // 旧密码错误
+    r = await json(await fetch(s.base + '/auth/password', {
+      method: 'POST', headers: auth,
+      body: JSON.stringify({ oldPassword: 'wrong1', newPassword: '654321' })
+    }))
+    assert.equal(r.body.code, 1002)
+    // 修改成功
+    r = await json(await fetch(s.base + '/auth/password', {
+      method: 'POST', headers: auth,
+      body: JSON.stringify({ oldPassword: '123456', newPassword: '654321' })
+    }))
+    assert.equal(r.body.code, 0)
+    // 旧密码登录失败、新密码登录成功
+    r = await json(await fetch(s.base + '/auth/login', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'dave', password: '123456' })
+    }))
+    assert.equal(r.body.code, 1002)
+    r = await json(await fetch(s.base + '/auth/login', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'dave', password: '654321' })
+    }))
+    assert.equal(r.body.code, 0)
+  } finally {
+    await s.close()
+  }
+})
+
+test('LWW：旧 updateTime 不覆盖新状态，较新的删除/撤销才生效', async () => {
+  const s = await startTestServer()
+  try {
+    const login = await json(await fetch(s.base + '/auth/login', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'erin', password: '123456' })
+    }))
+    const auth = { authorization: 'Bearer ' + login.body.data.token, 'content-type': 'application/json' }
+    const base = { opId: 'lww1', amount: 500, categoryId: 1, date: '2026-12-02' }
+
+    await fetch(s.base + '/bills', { method: 'POST', headers: auth, body: JSON.stringify({ ...base, updateTime: 2000, deleted: false }) })
+    // 旧时间戳的更新不生效
+    await fetch(s.base + '/bills', { method: 'POST', headers: auth, body: JSON.stringify({ ...base, amount: 999, updateTime: 1000, deleted: false }) })
+    let list = await json(await fetch(s.base + '/bills', { headers: auth }))
+    assert.equal(list.body.data[0].amount, 500)
+
+    // 较新的删除生效
+    await fetch(s.base + '/bills', { method: 'POST', headers: auth, body: JSON.stringify({ ...base, updateTime: 3000, deleted: true }) })
+    list = await json(await fetch(s.base + '/bills', { headers: auth }))
+    assert.equal(list.body.data[0].deleted, true)
+
+    // 较新的撤销删除（deleted=false）也能生效
+    await fetch(s.base + '/bills', { method: 'POST', headers: auth, body: JSON.stringify({ ...base, updateTime: 4000, deleted: false }) })
+    list = await json(await fetch(s.base + '/bills', { headers: auth }))
+    assert.equal(list.body.data[0].deleted, false)
+  } finally {
+    await s.close()
+  }
+})
+
+test('登录限流：超过阈值返回 429', async () => {
+  const db = openDb(':memory:')
+  const app = createApp(db, { secret: 'test-secret', rateMax: 2, rateWindowMs: 60000, logRequests: false })
+  const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })
+  const base = 'http://127.0.0.1:' + server.address().port
+  try {
+    for (let i = 0; i < 2; i++) {
+      await fetch(base + '/auth/login', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username: 'frank', password: 'wrongpw' })
+      })
+    }
+    const r = await json(await fetch(base + '/auth/login', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'frank', password: 'wrongpw' })
+    }))
+    assert.equal(r.status, 429)
+    assert.equal(r.body.code, 4290)
+  } finally {
+    await new Promise(resolve => server.close(resolve))
+    db.close()
   }
 })

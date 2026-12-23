@@ -54,12 +54,16 @@ import com.example.yunzhangben.ui.theme.TextSecondary
 import com.example.yunzhangben.worker.SyncScheduler
 
 @Composable
-fun AddScreen(container: AppContainer, onClose: () -> Unit) {
+fun AddScreen(container: AppContainer, billId: Long? = null, onClose: () -> Unit) {
     val vm: AddViewModel = viewModel(
         factory = AddViewModel.factory(container.billRepository, container.categoryRepository)
     )
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+
+    LaunchedEffect(billId) {
+        if (billId != null) vm.loadForEdit(billId)
+    }
 
     LaunchedEffect(Unit) {
         vm.events.collect {
@@ -80,7 +84,7 @@ fun AddScreen(container: AppContainer, onClose: () -> Unit) {
                 Text("取消", fontSize = 14.sp, color = TextSecondary)
             }
             Text(
-                "记一笔",
+                if (state.editingId != null) "编辑账单" else "记一笔",
                 modifier = Modifier.weight(1f),
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,

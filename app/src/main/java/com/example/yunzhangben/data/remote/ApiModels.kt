@@ -18,6 +18,13 @@ data class LoginResponse(
     val expireAt: Long
 )
 
+data class RefreshRequest(val refreshToken: String)
+
+data class ChangePasswordRequest(
+    val oldPassword: String,
+    val newPassword: String
+)
+
 data class BillDto(
     val cloudId: String? = null,
     val opId: String,
@@ -36,7 +43,11 @@ data class UploadResult(
 
 class ApiException(val code: Int, override val message: String) : Exception(message)
 
-fun <T> ApiResponse<T>.unwrap(): T {
+fun <T> ApiResponse<T>.requireOk() {
     if (code != 0) throw ApiException(code, message)
+}
+
+fun <T> ApiResponse<T>.unwrap(): T {
+    requireOk()
     return data ?: throw ApiException(code, "empty data")
 }
