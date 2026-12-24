@@ -10,4 +10,4 @@
 .externalNativeBuild
 .cxx
 tmpdb/
-screenshots/
+/screenshots/

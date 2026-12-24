@@ -1,6 +1,6 @@
-# 云账本 YunZhangBen
+# Cloud Ledger
 
-一个**能装、能跑、断网可用、连真实服务端**的 Android 个人记账 App。本地 Room 优先，联网后同步到自建 Node 服务端；界面用 Jetpack Compose，统计图表用 Canvas 手绘。
+Cloud Ledger（云账本）是一个**能装、能跑、断网可用、连真实服务端**的 Android 个人记账 App。本地 Room 优先，联网后同步到自建 Node 服务端；界面用 Jetpack Compose，统计图表用 Canvas 手绘。
 
 ## 组成
 
@@ -71,19 +71,35 @@ Room（bill / category / budget）    Retrofit + OkHttp（Auth / Error / Dynamic
 
 ## 快速开始（电脑本地服务器 + 模拟器）
 
+### 环境要求
+
+| 项 | 要求 |
+|---|---|
+| JDK | 21（Android Studio 自带 JBR 或单独安装，Gradle 通过 `JAVA_HOME` 读取） |
+| Android SDK | 安装 Platform 37.1 + Build-Tools；设 `ANDROID_HOME` 或用 Android Studio 打开工程自动生成 `local.properties` |
+| Node | ≥ 24（服务端使用内置 `node:sqlite`，低版本无法启动） |
+| 设备 | Android 模拟器（API 26+）或真机；需 `adb` |
+
+### 步骤
+
 ```bash
+# 0. 克隆
+git clone https://github.com/niul9207-max/cloud-ledger.git
+cd cloud-ledger
+
 # 1. 启动后端（首次需要 npm install）
 cd server
 npm install
 npm start
 # 输出 listening on http://0.0.0.0:3000
 
-# 2. 构建并安装客户端
-cd ..
+# 2. 构建并安装客户端（另开终端，回到项目根目录）
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n com.example.yunzhangben/.MainActivity
 ```
+
+> 无本机 Android 环境时，也可直接用 Android Studio 打开项目根目录运行 `app`（需 JDK 21）。
 
 - 模拟器：默认地址 `http://10.0.2.2:3000/`，直接用。
 - 真机（同一 WiFi）：`我的 → 服务器地址` 改成 `http://电脑局域网IP:3000/`，Windows 防火墙放行 3000。
@@ -160,6 +176,7 @@ adb shell am broadcast -a com.example.yunzhangben.DEBUG_EXPIRE -p com.example.yu
 
 ## 当前边界
 
-- 同步为**单向推送**：App 上传本地账单与删除墓碑，暂未做多设备拉取合并（`GET /bills` 已提供）。
+- 同步已支持**拉取合并（LWW 冲突策略）**：先 `GET /bills` 合并再上传；增量同步（`since`）尚未启用，每次全量拉取。
 - 分类与预算仅本地保存，不同步。
 - 本地调试允许明文 HTTP（`usesCleartextTraffic=true`）；公网部署必须配 HTTPS。
+- 完整未实现清单见 `docs/迭代计划.md`。

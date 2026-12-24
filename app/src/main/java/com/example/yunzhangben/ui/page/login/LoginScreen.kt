@@ -74,7 +74,7 @@ fun LoginScreen(container: AppContainer) {
             )
         }
         Spacer(Modifier.height(18.dp))
-        Text("云账本", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+        Text("Cloud Ledger", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
         Spacer(Modifier.height(6.dp))
         Text("本地记账 · 联网同步", fontSize = 13.sp, color = TextSecondary)
         Spacer(Modifier.height(38.dp))

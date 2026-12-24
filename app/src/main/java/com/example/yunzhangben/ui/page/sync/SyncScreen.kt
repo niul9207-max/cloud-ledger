@@ -297,7 +297,7 @@ fun SyncScreen(container: AppContainer, onOpenStats: () -> Unit, onOpenCategorie
     if (showAbout) {
         AlertDialog(
             onDismissRequest = { showAbout = false },
-            title = { Text("关于云账本") },
+            title = { Text("关于 Cloud Ledger") },
             text = {
                 Text(
                     "版本 v" + com.example.yunzhangben.BuildConfig.VERSION_NAME + "\n\n" +
